@@ -222,7 +222,51 @@ func listCmd() *cobra.Command {
 	return cmd
 }
 
+type nodeStatus string
+
+const (
+	nodeStatusAll      nodeStatus = ""
+	nodeStatusReady    nodeStatus = "ready"
+	nodeStatusNotReady nodeStatus = "notready"
+)
+
+func parseNodeStatus(s string) (nodeStatus, error) {
+	switch status := nodeStatus(strings.ToLower(s)); status {
+	case nodeStatusAll, nodeStatusReady, nodeStatusNotReady:
+		return status, nil
+	default:
+		return nodeStatusAll, fmt.Errorf("unrecognized status %q, must be one of: ready, notready", s)
+	}
+}
+
+func isNodeReady(n corev1.Node) bool {
+	for _, c := range n.Status.Conditions {
+		if c.Type == corev1.NodeReady {
+			return c.Status == corev1.ConditionTrue
+		}
+	}
+
+	return false
+}
+
+func filterNodesByStatus(ns []corev1.Node, status nodeStatus) []corev1.Node {
+	if status == nodeStatusAll {
+		return ns
+	}
+
+	filtered := make([]corev1.Node, 0, len(ns))
+	for _, n := range ns {
+		if isNodeReady(n) == (status == nodeStatusReady) {
+			filtered = append(filtered, n)
+		}
+	}
+
+	return filtered
+}
+
 func nodesCmd() *cobra.Command {
+	var status string
+
 	cmd := &cobra.Command{
 		Use:   "nodes <name>",
 		Short: "List nodes in node pool/group",
@@ -230,6 +274,11 @@ func nodesCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return errors.New("need to pass a single nodepool name")
+			}
+
+			statusFilter, err := parseNodeStatus(status)
+			if err != nil {
+				return err
 			}
 
 			warnEnvLabelUsage(cmd)
@@ -254,6 +303,8 @@ func nodesCmd() *cobra.Command {
 				}
 			}
 
+			ns = filterNodesByStatus(ns, statusFilter)
+
 			w := tabwriter.NewWriter(os.Stdout, 0, 8, 1, '\t', 0)
 
 			if !noHeaders {
@@ -277,6 +328,8 @@ func nodesCmd() *cobra.Command {
 		},
 		Aliases: []string{"ns"},
 	}
+
+	cmd.Flags().StringVarP(&status, "status", "s", "", "Only list nodes with the given status. One of: ready, notready")
 
 	return cmd
 }
