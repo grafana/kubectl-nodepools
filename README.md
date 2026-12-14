@@ -36,6 +36,19 @@ kubectl nodepools nodes $nodepool
 
 Where `$nodepool` should be the name of an existing node pool.
 
+### Filtering nodes by status
+Use the `--status/-s` flag to only list nodes that are `ready` or `notready` (case-insensitive):
+
+```shell
+# list only ready nodes
+kubectl nodepools nodes --status ready $nodepool
+
+# list only nodes that are not ready
+kubectl nodepools nodes -s notready $nodepool
+```
+
+Nodes without a `Ready` condition are treated as not ready.
+
 ### Using a custom node pool label
 If your cluster uses a different label than the ones supported in code, you can pass a custom label using the `--label/-l` flag or by setting the `KUBE_NODEPOOLS_LABEL` environment variable:
 

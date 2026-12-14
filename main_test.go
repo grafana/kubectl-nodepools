@@ -36,6 +36,176 @@ func TestNodeCondition(t *testing.T) {
 	}
 }
 
+func TestParseNodeStatus(t *testing.T) {
+	testTable := map[string]struct {
+		Status   string
+		Expected nodeStatus
+		Error    bool
+	}{
+		"no filter": {
+			Status:   "",
+			Expected: nodeStatusAll,
+		},
+		"ready": {
+			Status:   "ready",
+			Expected: nodeStatusReady,
+		},
+		"ready uppercase": {
+			Status:   "READY",
+			Expected: nodeStatusReady,
+		},
+		"not ready": {
+			Status:   "notready",
+			Expected: nodeStatusNotReady,
+		},
+		"not ready mixed case": {
+			Status:   "NotReady",
+			Expected: nodeStatusNotReady,
+		},
+		"invalid": {
+			Status: "unknown",
+			Error:  true,
+		},
+	}
+
+	for name, tc := range testTable {
+		t.Run(name, func(t *testing.T) {
+			actual, err := parseNodeStatus(tc.Status)
+			if tc.Error {
+				assert.Error(t, err)
+				return
+			}
+
+			assert.NoError(t, err)
+			assert.Equal(t, tc.Expected, actual)
+		})
+	}
+}
+
+func TestIsNodeReady(t *testing.T) {
+	testTable := map[string]struct {
+		Node     *corev1.Node
+		Expected bool
+	}{
+		"ready": {
+			Node: &corev1.Node{
+				Status: corev1.NodeStatus{
+					Conditions: []corev1.NodeCondition{
+						{
+							Type:   corev1.NodeReady,
+							Status: corev1.ConditionTrue,
+						},
+					},
+				},
+			},
+			Expected: true,
+		},
+		"not ready": {
+			Node: &corev1.Node{
+				Status: corev1.NodeStatus{
+					Conditions: []corev1.NodeCondition{
+						{
+							Type:   corev1.NodeReady,
+							Status: corev1.ConditionFalse,
+						},
+					},
+				},
+			},
+			Expected: false,
+		},
+		"unknown": {
+			Node: &corev1.Node{
+				Status: corev1.NodeStatus{
+					Conditions: []corev1.NodeCondition{
+						{
+							Type:   corev1.NodeReady,
+							Status: corev1.ConditionUnknown,
+						},
+					},
+				},
+			},
+			Expected: false,
+		},
+		"missing condition": {
+			Node: &corev1.Node{
+				Status: corev1.NodeStatus{
+					Conditions: []corev1.NodeCondition{
+						{
+							Type:   corev1.NodeMemoryPressure,
+							Status: corev1.ConditionFalse,
+						},
+					},
+				},
+			},
+			Expected: false,
+		},
+	}
+
+	for name, tc := range testTable {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.Expected, isNodeReady(*tc.Node))
+		})
+	}
+}
+
+func TestFilterNodesByStatus(t *testing.T) {
+	node := func(name string, condition *corev1.ConditionStatus) corev1.Node {
+		n := corev1.Node{ObjectMeta: v1.ObjectMeta{Name: name}}
+		if condition != nil {
+			n.Status.Conditions = []corev1.NodeCondition{
+				{
+					Type:   corev1.NodeReady,
+					Status: *condition,
+				},
+			}
+		}
+
+		return n
+	}
+
+	ready := corev1.ConditionTrue
+	notReady := corev1.ConditionFalse
+	unknown := corev1.ConditionUnknown
+
+	ns := []corev1.Node{
+		node("ready", &ready),
+		node("not-ready", &notReady),
+		node("unknown", &unknown),
+		node("no-condition", nil),
+	}
+
+	testTable := map[string]struct {
+		Status   nodeStatus
+		Expected []string
+	}{
+		"no filter": {
+			Status:   nodeStatusAll,
+			Expected: []string{"ready", "not-ready", "unknown", "no-condition"},
+		},
+		"ready": {
+			Status:   nodeStatusReady,
+			Expected: []string{"ready"},
+		},
+		"not ready": {
+			Status:   nodeStatusNotReady,
+			Expected: []string{"not-ready", "unknown", "no-condition"},
+		},
+	}
+
+	for name, tc := range testTable {
+		t.Run(name, func(t *testing.T) {
+			filtered := filterNodesByStatus(ns, tc.Status)
+
+			names := make([]string, 0, len(filtered))
+			for _, n := range filtered {
+				names = append(names, n.Name)
+			}
+
+			assert.Equal(t, tc.Expected, names)
+		})
+	}
+}
+
 func TestNodepoolLabels(t *testing.T) {
 	testTable := map[string]struct {
 		Node        *corev1.Node
